@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8">
+<title>קיפולים, משחק יומי</title>
+<meta name="claude:search" content="A Hebrew daily word puzzle called Kipulim (folds). Broken pieces of letters are scattered on a see-through sheet of paper; the player swipes to fold the sheet along its lines until the pieces meet and form a hidden word. Two sample puzzles with undo, hints and a result to copy. White tracing paper on a cobalt cutting mat, made for phones.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Secular+One&family=Assistant:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{background:#2447d8}
+body{margin:0;background:#2447d8;color:#fff;min-height:100vh;font:17px/1.4 Assistant,Arial,sans-serif;overflow-x:clip}
+main{width:min(100%,440px);margin:auto;padding:10px 16px 24px}
+header{display:flex;align-items:center;gap:8px}
+h1{font:400 36px/1.05 'Secular One',Arial,sans-serif;margin:0;flex:1}
+button{font:400 17px/1.2 'Secular One',Arial,sans-serif;border:0;border-radius:14px;min-height:44px;padding:8px 13px;cursor:pointer;color:#fff;background:#1733a6;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button[aria-pressed=true]{background:#fff;color:#14205c}
+.main{background:#ff6a3d;color:#2a0d00}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #ff6a3d;outline-offset:2px}
+p{margin:8px 0 10px}
+canvas{display:block;width:100%;aspect-ratio:1/.94;border-radius:22px;background:#1c3bc0;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#steps{display:flex;align-items:center;gap:8px;margin-top:10px;min-height:26px}
+#steps i{width:30px;height:12px;border-radius:6px;background:#1733a6}#steps i.on{background:#fff}
+#msg{min-height:48px;margin:2px 0 8px;text-align:center;font-weight:700;text-wrap:balance;display:grid;place-items:center}
+.row{display:flex;gap:8px}.row button{flex:1;min-height:50px}
+[hidden]{display:none!important}
+</style></head><body><main>
+<header><h1>קיפולים</h1><button id="p0">חידה 1</button><button id="p1">חידה 2</button></header>
+<p>על הדף השקוף מפוזרים שברים של מילה. החליקו עם האצבע פנימה מאחד הצדדים כדי לקפל אותו, עד שהשברים יתחברו. הנושא: <b id="theme"></b></p>
+<canvas id="board" tabindex="0" role="img" aria-label="דף שקוף. החליקו כדי לקפל, או בחרו צד בחצים ולחצו אנטר"></canvas>
+<div id="steps"></div>
+<div id="msg" role="status"></div>
+<div class="row" id="play"><button id="undo">ביטול קיפול</button><button id="again">מהתחלה</button><button id="hint">רמז</button></div>
+<div class="row" id="end" hidden><button id="share">העתקת תוצאה</button><button id="next" class="main"></button></div>
+</main>
+<script>
+{
+// w,h: sheet size in squares. folds: one solution, [side, squares]. pieces: outline on the sheet, and t = the mirror and shift that carry it to its place in the word.
+const PUZZLES=/*DATA*/;
+for(const p of PUZZLES)for(const s of p.pieces){s.path=new Path2D(s.d);s.v=[...s.d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map(m=>[+m[1],+m[2]])}
+const $=i=>document.getElementById(i),C=$('board'),g=C.getContext('2d'),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const fresh=()=>({path:[],count:0,hints:0,t0:0,time:0,done:false});
+let cur=0,st=PUZZLES.map(fresh),sheet,view,lift=null,busy=false,drag=null,idle=!calm,glow=0,queued=false,run=0;
+const P=()=>PUZZLES[cur],S=()=>st[cur];
+const say=t=>$('msg').textContent=t;
+const clock=ms=>{const s=Math.round(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const many=n=>n==1?'קיפול אחד':n+' קיפולים';
+
+// A sheet is a list of flat facets [x0,y0,x1,y1,sx,tx,sy,ty]: that part of the paper now sits at sx*x+tx, sy*y+ty.
+const flat=p=>({w:p.w,h:p.h,f:[[0,0,p.w,p.h,1,0,1,0]]});
+const crease=(o,side,n)=>side=='L'||side=='T'?n:(side=='R'?o.w:o.h)-n;
+// Cuts every facet at the crease, and marks the ones on the flap.
+function cut(o,side,n){
+ const ax=side=='L'||side=='R'?0:1,low=side=='L'||side=='T',c=crease(o,side,n),out=[];
+ for(const f of o.f){const s=f[4+2*ax],t=f[5+2*ax],m=(c-t)*s,a=f[ax],b=f[2+ax];
+  for(const [u,v] of [[a,Math.min(b,m)],[Math.max(a,m),b]]){if(v-u<1e-9)continue;const q=[...f];q[ax]=u;q[2+ax]=v;out.push({q,flap:(s*(u+v)/2+t<c)==low})}}
+ return out;
+}
+function fold(o,side,n){
+ const ax=side=='L'||side=='R'?0:1,low=side=='L'||side=='T',c=crease(o,side,n),off=low?-n:0,parts=cut(o,side,n);
+ const f=[...parts.filter(p=>!p.flap),...parts.filter(p=>p.flap).reverse()].map(({q,flap})=>{const s=4+2*ax;if(flap){q[s+1]=2*c-q[s+1];q[s]=-q[s]}q[s+1]+=off;return q});
+ return{w:o.w-(ax?0:n),h:o.h-(ax?n:0),f};
+}
+// Solved when every piece has the mirror it needs and all pieces share one shift.
+function solved(o){
+ let k=null;const e=1e-4;
+ for(const {v,t} of P().pieces)for(const f of o.f)if(v.some(([x,y])=>x>f[0]+e&&x<f[2]-e&&y>f[1]+e&&y<f[3]-e)){
+  if(f[4]!=t[0]||f[6]!=t[2])return false;const d=(f[5]-t[1])+','+(f[7]-t[3]);if(k==null)k=d;else if(k!=d)return false}
+ return true;
+}
+function solve(o,m){
+ if(solved(o))return[];if(!m)return null;
+ for(const s of'LRTB')for(let n=1;n<=Math.floor((s=='L'||s=='R'?o.w:o.h)/2);n++){const r=solve(fold(o,s,n),m-1);if(r)return[[s,n],...r]}
+ return null;
+}
+const fit=o=>({u:Math.min(.9/o.w,.84/o.h,.15),x:o.w/2,y:o.h/2});
+function paint(){
+ queued=false;const W=C.width,H=C.height,u=view.u*W;
+ g.setTransform(1,0,0,1,0,0);g.fillStyle='#1c3bc0';g.fillRect(0,0,W,H);
+ g.strokeStyle='#3355e2';g.lineWidth=W/500;g.beginPath();for(let i=0;i<=20;i++){const v=i*W/20;g.moveTo(v,0);g.lineTo(v,H);g.moveTo(0,v);g.lineTo(W,v)}g.stroke();
+ const X=W/2-view.x*u,Y=H/2-view.y*u,L=lift,ax=L&&(L.side=='L'||L.side=='R')?0:1,c=L?crease(sheet,L.side,L.n):0,k=L?Math.cos(L.a):1;
+ const parts=L?cut(sheet,L.side,L.n):sheet.f.map(q=>({q,flap:false}));
+ // The flap swings over the crease: its distance from the crease shrinks and then turns negative.
+ const put=(q,flap)=>{let [sx,tx,sy,ty]=q.slice(4);if(flap&&!ax){tx=c+(tx-c)*k;sx*=k}if(flap&&ax){ty=c+(ty-c)*k;sy*=k}g.setTransform(sx*u,0,0,sy*u,X+tx*u,Y+ty*u)};
+ const all=list=>{
+  for(const {q,flap} of list){put(q,flap);g.fillStyle=flap?'rgba(255,255,255,.6)':'rgba(255,255,255,.5)';g.fillRect(q[0],q[1],q[2]-q[0],q[3]-q[1]);
+   g.strokeStyle='rgba(28,59,192,.3)';g.lineWidth=.018;g.setLineDash([.08,.08]);g.beginPath();for(let x=Math.ceil(q[0]+.01);x<q[2]-.01;x++){g.moveTo(x,q[1]);g.lineTo(x,q[3])}for(let y=Math.ceil(q[1]+.01);y<q[3]-.01;y++){g.moveTo(q[0],y);g.lineTo(q[2],y)}g.stroke();g.setLineDash([]);
+   g.strokeStyle='rgba(255,255,255,.9)';g.lineWidth=.025;g.strokeRect(q[0],q[1],q[2]-q[0],q[3]-q[1])}
+  for(const {q,flap} of list){g.save();put(q,flap);g.beginPath();g.rect(q[0],q[1],q[2]-q[0],q[3]-q[1]);g.clip();g.fillStyle=glow?`rgb(${20+235*glow},${22+62*glow},${70-39*glow})`:'#141646';for(const s of P().pieces)g.fill(s.path,'evenodd');g.restore()}};
+ all(parts.filter(p=>!p.flap));
+ if(L){all(parts.filter(p=>p.flap));g.setTransform(u,0,0,u,X,Y);g.strokeStyle='#ff6a3d';g.lineWidth=.07;g.lineCap='round';g.beginPath();if(ax){g.moveTo(-.2,c);g.lineTo(sheet.w+.2,c)}else{g.moveTo(c,-.2);g.lineTo(c,sheet.h+.2)}g.stroke()}
+}
+const ask=()=>{if(!queued){queued=true;requestAnimationFrame(paint)}};
+const tween=(ms,step,end)=>{const id=++run,t0=performance.now();busy=true;const go=t=>{if(id!=run)return;const k=calm?1:Math.min(1,Math.max(0,(t-t0)/ms));step(k<.5?2*k*k:1-2*(1-k)**2);paint();if(k<1)requestAnimationFrame(go);else{busy=false;end&&end()}};requestAnimationFrame(go)};
+const recentre=(from,to,ms,end)=>tween(ms,k=>{view={u:from.u+(to.u-from.u)*k,x:from.x+(to.x-from.x)*k,y:from.y+(to.y-from.y)*k}},end);
+function ui(){
+ const s=S(),K=P().folds.length;$('theme').textContent=P().theme;[0,1].forEach(i=>$('p'+i).setAttribute('aria-pressed',i==cur));
+ $('steps').innerHTML=`<span>${s.path.length} מתוך ${K} קיפולים</span>`+P().folds.map((_,i)=>`<i class="${i<s.path.length?'on':''}"></i>`).join('');
+ $('undo').disabled=$('again').disabled=!s.path.length;$('play').hidden=s.done;$('end').hidden=!s.done;$('next').textContent=cur?'לשחק שוב':'לחידה 2';
+}
+const max=side=>Math.floor((side=='L'||side=='R'?sheet.w:sheet.h)/2);
+const full=()=>S().path.length>=P().folds.length;
+function commit(){
+ const s=S(),{side,n,a}=lift;if(!s.t0)s.t0=Date.now();s.path.push([side,n]);s.count++;say('');ui();
+ tween(420,k=>{lift={side,n,a:a+(Math.PI-a)*k}},()=>{
+  const from={...view};sheet=fold(sheet,side,n);if(side=='L')from.x-=n;if(side=='T')from.y-=n;lift=null;view=from;const win=solved(sheet);
+  if(win){s.done=true;s.time+=Date.now()-s.t0;s.t0=0}
+  recentre(from,fit(sheet),320,()=>{
+   if(win){tween(500,k=>glow=k);const best=s.count==P().folds.length&&!s.hints;say(`${P().word}! ${best?'פתרון מושלם: ':'פתרתם עם '}${many(s.count)}${s.hints?(s.hints==1?' ורמז אחד':' ו־'+s.hints+' רמזים'):''}, בזמן ${clock(s.time)}.`);ui()}
+   else{const left=P().folds.length-s.path.length;say(!left?'נגמרו הקיפולים והמילה עוד לא שם. בטלו קיפול ונסו אחרת.':solve(sheet,left)?`בכיוון הנכון! ${left==1?'נשאר עוד קיפול אחד':'נשארו עוד '+left+' קיפולים'}.`:'מכאן לא מגיעים למילה. בטלו את הקיפול ונסו קו אחר.')}})});
+}
+function reset(){run++;busy=false;drag=null;lift=null;glow=0;sheet=S().path.reduce((o,m)=>fold(o,...m),flat(P()));view=fit(sheet)}
+const back=n=>{const s=S();if(busy||s.done||!s.path.length)return;s.path=n?s.path.slice(0,-1):[];say('');reset();ui();ask()};
+const stopIdle=()=>{if(idle){idle=false;lift=null}};
+C.addEventListener('pointerdown',e=>{if(busy||drag||S().done)return;stopIdle();lift=null;ask();if(full()){say('נגמרו הקיפולים. בטלו קיפול כדי להמשיך.');return}C.setPointerCapture(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY,side:''}});
+C.addEventListener('pointermove',e=>{
+ if(!drag||e.pointerId!=drag.id)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+ if(!drag.side){if(Math.hypot(dx,dy)<9)return;drag.side=Math.abs(dx)>Math.abs(dy)?(dx>0?'L':'R'):(dy>0?'T':'B')}
+ const q=drag.side,d={L:dx,R:-dx,T:dy,B:-dy}[q],n=Math.min(max(q),Math.round(d/(view.u*C.clientWidth)+.25));
+ lift=n>0?{side:q,n,a:.95}:null;ask()});
+const up=ok=>e=>{if(!drag||e.pointerId!=drag.id)return;drag=null;if(lift&&ok)commit();else{lift=null;ask()}};
+C.addEventListener('pointerup',up(true));C.addEventListener('pointercancel',up(false));
+C.addEventListener('keydown',e=>{const q={ArrowRight:'L',ArrowLeft:'R',ArrowDown:'T',ArrowUp:'B'}[e.key];if(busy||S().done||full())return;
+ if(q){e.preventDefault();stopIdle();lift={side:q,n:lift&&lift.side==q?lift.n%max(q)+1:1,a:.95};ask()}
+ else if(e.key=='Enter'&&lift){e.preventDefault();stopIdle();lift&&commit()}else if(e.key=='Escape'){lift=null;ask()}});
+$('undo').onclick=()=>back(1);$('again').onclick=()=>back(0);
+$('hint').onclick=()=>{const s=S();if(busy||s.done)return;stopIdle();if(!s.t0)s.t0=Date.now();s.hints++;const r=solve(sheet,P().folds.length-s.path.length);
+ if(!r){lift=null;ask();say('מכאן כבר אי אפשר להגיע למילה. כדאי לבטל קיפול.');return}
+ const [side,n]=r[0];lift={side,n,a:.95};ask();say(`קפלו ${{L:'מצד שמאל',R:'מצד ימין',T:'מלמעלה',B:'מלמטה'}[side]} עד הקו הכתום.`)};
+function open(i){const o=S();if(o.t0){o.time+=Date.now()-o.t0;o.t0=0}cur=i;const s=S();if(s.count&&!s.done)s.t0=Date.now();reset();if(s.done)glow=1;say(s.done?'כבר פתרתם את החידה הזאת.':'');ui();ask()}
+$('p0').onclick=()=>{stopIdle();open(0)};$('p1').onclick=()=>{stopIdle();open(1)};
+$('next').onclick=()=>{if(cur)st[1]=fresh();open(1);scrollTo(0,0)};
+$('share').onclick=async()=>{const s=S(),t=`קיפולים, חידה ${cur+1}\n📄 ${many(s.count)} (מינימום ${P().folds.length}) · ${s.hints} רמזים · ${clock(s.time)}`;try{await navigator.clipboard.writeText(t);say('התוצאה הועתקה, אפשר להדביק בוואטסאפ.')}catch{say(t)}};
+new ResizeObserver(()=>{const r=Math.min(3,devicePixelRatio||1),w=Math.round(C.clientWidth*r),h=Math.round(C.clientHeight*r);if(w&&(C.width!=w||C.height!=h)){C.width=w;C.height=h;if(view)paint()}}).observe(C);
+// Until the first touch, one edge of the sheet lifts and drops to show what a fold is.
+const demo=t=>{if(!idle)return;const k=Math.max(0,Math.sin(t/700));lift=k?{side:'L',n:1,a:k*1.1}:null;paint();requestAnimationFrame(demo)};
+const start=d=>{if(d&&d.st&&d.st.length==2){cur=d.cur;st=d.st;idle=false}open(cur);if(idle)requestAnimationFrame(demo)};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({cur,st:st.map(s=>s.t0?{...s,time:s.time+Date.now()-s.t0,t0:0}:s)}));
+hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script></body></html>

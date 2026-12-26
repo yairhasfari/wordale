@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="he" dir="rtl"><head><meta charset="utf-8">
 <title>מפולת, משחק יומי</title>
-<meta name="claude:search" content="A Hebrew daily word puzzle called Mapolet (landslide). A wall of letter stones fills the board; tapping a letter destroys every copy of it, the stones above fall, and the bottom row has to end up reading a hidden word. Two sample puzzles with undo, hints and a result to copy. Pale stones against a pink sunset with mountains, made for phones.">
+<meta name="claude:search" content="A Hebrew daily word puzzle called Mapolet (landslide). A wall of letter stones fills the board; tapping a letter that is not in the hidden word destroys every copy of it and the stones above fall, until the bottom row reads the word. Stones that reach their place turn green, and three mistakes end the game. Two sample puzzles with hints and a result to copy. Pale stones against a pink sunset with mountains, made for phones.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link href="https://fonts.googleapis.com/css2?family=Secular+One&family=Assistant:wght@400;700&display=swap" rel="stylesheet">
 <style>
@@ -22,6 +22,10 @@ p{margin:8px 0 10px}
 #goal{position:absolute;inset-inline:0;bottom:0;background:#3a1030}
 .t{position:absolute;padding:0;min-height:0;border-radius:12px;background:#fff1de;color:var(--ink);font-size:28px;line-height:1;box-shadow:inset 0 -6px 0 #e2bfa6;transition:transform .42s cubic-bezier(.5,0,.8,.6),opacity .2s,background .15s;will-change:transform}
 .t.low{background:#ffd447;box-shadow:inset 0 -6px 0 #d99a14}
+.t.need{background:#bfe9ff;box-shadow:inset 0 -6px 0 #6fb4d8}
+.t.ok{background:#1f9d5a;color:#fff;box-shadow:inset 0 -6px 0 #0f6b3a}
+.t.no{animation:no .3s}
+@keyframes no{25%{translate:-5px 0}75%{translate:5px 0}}
 .t.same{background:var(--red);color:#fff;box-shadow:inset 0 -6px 0 #98102f}
 .t.gone{opacity:0;pointer-events:none;transition:opacity .2s,scale .2s,rotate .2s;scale:1.35;rotate:14deg}
 .t.tip{animation:tip .5s 4 alternate}
@@ -29,6 +33,7 @@ p{margin:8px 0 10px}
 .done .t.low{animation:hop .5s calc(var(--i)*90ms) 2}
 @keyframes hop{50%{translate:0 -14px}}@keyframes tip{to{background:var(--red);color:#fff}}
 #log{display:flex;align-items:center;gap:6px;min-height:36px;margin-top:10px}
+#log i{width:16px;height:16px;border-radius:50%;background:var(--ink)}#log i.x{background:none;border:2px solid var(--ink);opacity:.5}
 #log b{font:400 18px/32px 'Secular One',Arial;width:32px;text-align:center;border-radius:9px;background:var(--red);color:#fff}
 #msg{min-height:48px;margin:2px 0 8px;text-align:center;font-weight:700;text-wrap:balance;display:grid;place-items:center}
 .row{display:flex;gap:8px}.row button{flex:1;min-height:50px}
@@ -36,24 +41,24 @@ p{margin:8px 0 10px}
 @media(prefers-reduced-motion:reduce){.t,.t.gone{transition:none}.t.tip,.done .t.low{animation:none}.t.tip{background:var(--red);color:#fff}}
 </style></head><body><main>
 <header><h1>מפולת</h1><button id="p0">חידה 1</button><button id="p1">חידה 2</button></header>
-<p>לחיצה על אות מוחקת את כל העותקים שלה, ומה שמעליהם נופל. מחקו אותיות עד שבשורה התחתונה תופיע מילה. הנושא: <b id="theme"></b></p>
+<p>מסתתרת כאן מילה. לחצו על אות שלא נמצאת בה, וכל העותקים שלה יתפוצצו. אות שנחתה במקום הנכון נצבעת בירוק. הנושא: <b id="theme"></b></p>
 <div id="board"></div>
 <div id="log"></div>
 <div id="msg" role="status"></div>
-<div class="row" id="play"><button id="undo">ביטול</button><button id="again">מהתחלה</button><button id="hint">רמז</button></div>
+<div class="row" id="play"><button id="hint">רמז</button></div>
 <div class="row" id="end" hidden><button id="share">העתקת תוצאה</button><button id="next" class="main"></button></div>
 </main>
 <script>
 {
 // cols: one string per letter of the word (first is rightmost), listed bottom to top. erase: the shortest solution.
 const PUZZLES=/*DATA*/;
-const $=i=>document.getElementById(i),B=$('board'),fresh=()=>({out:[],count:0,hints:0,t0:0,time:0,done:false});
-let cur=0,st=PUZZLES.map(fresh),wait=0;
+const $=i=>document.getElementById(i),B=$('board'),fresh=()=>({out:[],bad:[],hints:0,t0:0,time:0,done:false});
+const MAX=3;let cur=0,st=PUZZLES.map(fresh),wait=0;
 const P=()=>PUZZLES[cur],S=()=>st[cur],H=()=>P().cols[0].length;
 const say=t=>$('msg').textContent=t;
 const clock=ms=>{const s=Math.round(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
-const many=n=>n==1?'מחיקה אחת':n+' מחיקות';
-const bottom=()=>P().cols.map(c=>[...c].find(x=>!S().out.includes(x))||' ').join('');
+const errs=n=>n==0?'בלי טעויות':n==1?'עם טעות אחת':`עם ${n} טעויות`;
+const greens=()=>P().cols.filter((c,i)=>[...c].find(x=>!S().out.includes(x))==P().word[i]).length;
 function build(){
  const n=P().cols.length,h=H();B.style.aspectRatio=`${n*66+12} / ${h*56+16}`;
  B.innerHTML=`<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0H100V100H0Z" fill="#a83a6b"/><circle cx="24" cy="20" r="13" fill="#ffb457"/><path d="M0 48L18 26L34 44L58 14L80 40L100 24V100H0Z" fill="#8a2f63"/><path d="M58 14L66 23L60 27L55 23L50 25Z" fill="#ffd9d0"/><path d="M0 66L26 48L52 68L76 52L100 66V100H0Z" fill="#6b2353"/></svg><div id="goal" style="height:${100*(56+12)/(h*56+16)}%"></div>`
@@ -62,46 +67,44 @@ function build(){
 }
 function place(){
  const s=S();P().cols.forEach((c,i)=>{let r=0;[...c].forEach((x,j)=>{const e=B.querySelector(`[data-c="${i}"][data-r="${j}"]`),gone=s.out.includes(x);
-  e.classList.remove('same','tip');e.classList.toggle('gone',gone);e.disabled=gone;if(gone)return;
+  e.classList.remove('same','tip','no');e.classList.toggle('need',s.bad.includes(x));e.classList.toggle('gone',gone);e.disabled=gone;if(gone)return;
   // One row is a tile plus its 6px gap.
-  e.style.transform=`translateY(calc(${-r*100}% - ${r*6}px))`;e.classList.toggle('low',r==0);e.setAttribute('aria-label',`${x}, עמודה ${i+1}, שורה ${r+1} מלמטה`);r++})});
+  e.style.transform=`translateY(calc(${-r*100}% - ${r*6}px))`;e.classList.toggle('low',r==0);e.classList.toggle('ok',r==0&&x==P().word[i]);e.setAttribute('aria-label',`${x}, עמודה ${i+1}, שורה ${r+1} מלמטה`);r++})});
  B.classList.toggle('done',s.done);
 }
 function ui(){
  const s=S();$('theme').textContent=P().theme;[0,1].forEach(i=>$('p'+i).setAttribute('aria-pressed',i==cur));
- $('log').innerHTML=s.out.length?'<span>נמחקו:</span>'+s.out.map(x=>`<b>${x}</b>`).join(''):`<span>אפשר לפתור ב־${P().erase.length} מחיקות.</span>`;
- $('undo').disabled=$('again').disabled=!s.out.length;$('play').hidden=s.done;$('end').hidden=!s.done;$('next').textContent=cur?'לשחק שוב':'לחידה 2';
+ const left=P().erase.length-s.out.length;
+ $('log').innerHTML=`<span>טעויות:</span>${Array.from({length:MAX},(_,i)=>`<i class="${i<s.bad.length?'':'x'}"></i>`).join('')}<span style="margin-inline-start:auto">${left?(left==1?'נשארה אות אחת למחוק':'נשארו '+left+' אותיות למחוק'):''}</span>`;
+ $('play').hidden=s.done;$('end').hidden=!s.done;$('next').textContent=cur?'לשחק שוב':'לחידה 2';
 }
 function erase(x){
- const s=S();if(s.done||wait||s.out.includes(x))return;if(!s.t0)s.t0=Date.now();
- s.out.push(x);s.count++;say('');
+ const s=S(),p=P();if(s.done||wait||s.out.includes(x)||s.bad.includes(x))return;if(!s.t0)s.t0=Date.now();const id=cur;
+ if(p.word.includes(x)){
+  s.bad.push(x);place();ui();B.querySelectorAll('.t').forEach(e=>e.dataset.x==x&&e.classList.add('no'));
+  if(s.bad.length<MAX){say(`האות ${x} נמצאת במילה, אז היא נשארת.`);return}
+  s.done=true;s.lost=true;s.time+=Date.now()-s.t0;s.t0=0;s.out=[...p.erase];wait=setTimeout(()=>{wait=0;if(id!=cur)return;place();ui();say(`זאת הייתה טעות שלישית. המילה היא ${p.word}.`)},700);return;
+ }
+ const was=greens();s.out.push(x);
  // The stones burst first, and the rest fall a moment later.
  B.querySelectorAll('.t').forEach(e=>{e.classList.remove('same','tip');if(e.dataset.x==x){e.classList.add('gone');e.disabled=true}});ui();
- const id=cur;wait=setTimeout(()=>{wait=0;if(id!=cur)return;place();judge()},150);
+ wait=setTimeout(()=>{wait=0;if(id!=cur)return;place();const now=greens(),k=now-was;
+  if(now==p.word.length){s.done=true;s.time+=Date.now()-s.t0;s.t0=0;setTimeout(()=>{if(id!=cur)return;place();ui();say(`${p.word}! פתרתם ${errs(s.bad.length)}${s.hints?(s.hints==1?' ורמז אחד':' ו־'+s.hints+' רמזים'):''}, בזמן ${clock(s.time)}.`)},450)}
+  else say(`נכון, ${x} לא במילה.`+(k==1?' ועוד אות נחתה במקום!':k>1?` ועוד ${k} אותיות נחתו במקום!`:''))},150);
 }
-function judge(){
- const s=S(),w=bottom();
- if(w==P().word){s.done=true;s.time+=Date.now()-s.t0;s.t0=0;setTimeout(()=>{place();ui();const best=s.count==P().erase.length&&!s.hints;
-  say(`${w}! ${best?'פתרון מושלם: ':'פתרתם עם '}${many(s.count)}${s.hints?(s.hints==1?' ורמז אחד':' ו־'+s.hints+' רמזים'):''}, בזמן ${clock(s.time)}.`)},450);return}
- if(w.includes(' '))say('עמודה שלמה נעלמה. כדאי לבטל את המחיקה האחרונה.');
- else if(P().other.includes(w))say(`"${w}" היא מילה אמיתית, אבל לא של היום.`);
-}
-const back=n=>{const s=S();if(wait||s.done||!s.out.length)return;s.out=n?s.out.slice(0,-1):[];say('');place();ui()};
 B.addEventListener('click',e=>{const t=e.target.closest('.t');if(t)erase(t.dataset.x)});
 const mark=x=>B.querySelectorAll('.t').forEach(e=>e.classList.toggle('same',!!x&&e.dataset.x==x));
 B.addEventListener('pointerdown',e=>{const t=e.target.closest('.t');if(t&&!S().done&&!wait)mark(t.dataset.x)});
 for(const n of['pointerup','pointercancel','pointerleave'])B.addEventListener(n,()=>mark(''));
 B.addEventListener('pointerover',e=>{if(e.pointerType=='mouse'&&!S().done&&!wait){const t=e.target.closest('.t');mark(t&&t.dataset.x)}});
-$('undo').onclick=()=>back(1);$('again').onclick=()=>back(0);
-$('hint').onclick=()=>{const s=S();if(wait||s.done)return;if(!s.t0)s.t0=Date.now();s.hints++;const bad=s.out.find(x=>P().word.includes(x));
- if(bad){say(`מחקתם את ${bad}, אבל היא נמצאת במילה. כדאי לבטל.`);return}
- const x=[...P().erase].find(x=>!s.out.includes(x));say(`את ${x} צריך למחוק.`);place();B.querySelectorAll('.t').forEach(e=>e.dataset.x==x&&e.classList.add('tip'))};
-function open(i){clearTimeout(wait);wait=0;const o=S();if(o.t0){o.time+=Date.now()-o.t0;o.t0=0}cur=i;const s=S();if(s.count&&!s.done)s.t0=Date.now();say(s.done?'כבר פתרתם את החידה הזאת.':'');build();ui()}
+$('hint').onclick=()=>{const s=S();if(wait||s.done)return;if(!s.t0)s.t0=Date.now();s.hints++;
+ const x=[...P().erase].find(x=>!s.out.includes(x));say(`האות ${x} לא במילה. אפשר למחוק אותה.`);place();B.querySelectorAll('.t').forEach(e=>e.dataset.x==x&&e.classList.add('tip'))};
+function open(i){clearTimeout(wait);wait=0;const o=S();if(o.t0){o.time+=Date.now()-o.t0;o.t0=0}cur=i;const s=S();if((s.out.length||s.bad.length)&&!s.done)s.t0=Date.now();say(s.done?'כבר פתרתם את החידה הזאת.':'');build();ui()}
 $('p0').onclick=()=>open(0);$('p1').onclick=()=>open(1);
 $('next').onclick=()=>{if(cur)st[1]=fresh();open(1);scrollTo(0,0)};
-$('share').onclick=async()=>{const s=S(),t=`מפולת, חידה ${cur+1}\n🪨 ${many(s.count)} (מינימום ${P().erase.length}) · ${s.hints} רמזים · ${clock(s.time)}`;try{await navigator.clipboard.writeText(t);say('התוצאה הועתקה, אפשר להדביק בוואטסאפ.')}catch{say(t)}};
-const start=d=>{if(d&&d.st&&d.st.length==2){cur=d.cur;st=d.st}open(cur)};
-const hot=window.claude?.hot;hot?.snapshot?.(()=>({cur,st:st.map(s=>s.t0?{...s,time:s.time+Date.now()-s.t0,t0:0}:s)}));
+$('share').onclick=async()=>{const s=S(),t=`מפולת, חידה ${cur+1}\n${s.lost?'💥 לא הפעם':'🪨 '+errs(s.bad.length)} · ${s.hints} רמזים · ${clock(s.time)}`;try{await navigator.clipboard.writeText(t);say('התוצאה הועתקה, אפשר להדביק בוואטסאפ.')}catch{say(t)}};
+const start=d=>{if(d&&d.v==2){cur=d.cur;st=d.st}open(cur)};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({v:2,cur,st:st.map(s=>s.t0?{...s,time:s.time+Date.now()-s.t0,t0:0}:s)}));
 hot?.ready?hot.ready(start):start(hot?.data);
 }
 </script></body></html>
