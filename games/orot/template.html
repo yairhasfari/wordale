@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8">
+<title>אורות בחלון, משחק יומי</title>
+<meta name="claude:search" content="A Hebrew daily puzzle called Orot Bahalon (lights in the window). A building's lit windows hide a word, scrambled by a few switches; each switch shows the pattern of windows it flips, and the player works out which ones to press until the word lights up. Two wrong switches blow the fuses. Two sample puzzles with hints and a result to copy. A violet building with glowing windows at night, a relative of Lights Out.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Secular+One&family=Assistant:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{background:#1d0f3f}
+body{margin:0;background:linear-gradient(#1d0f3f,#4a1f6e);min-height:100vh;color:#fff;font:17px/1.4 Assistant,Arial,sans-serif;overflow-x:clip}
+main{width:min(100%,440px);margin:auto;padding:10px 16px 24px}
+header{display:flex;align-items:center;gap:8px}
+h1{font:400 clamp(26px,8vw,34px)/1.05 'Secular One',Arial,sans-serif;margin:0;flex:1}
+button{font:400 17px/1.2 'Secular One',Arial,sans-serif;border:0;border-radius:14px;min-height:44px;padding:8px 12px;cursor:pointer;color:#fff;background:#5a2f86;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button[aria-pressed=true]{background:#fff;color:#2b1257}
+.main{background:#ffe27a;color:#3a2200}
+:focus-visible{outline:3px solid #ffe27a;outline-offset:2px}
+p{margin:8px 0 10px}
+#board{display:block;width:100%;height:auto;border-radius:18px}
+.w{fill:#32135a;transition:fill .28s calc(var(--x)*14ms)}.w.on{fill:#ffe98f}
+.bad .w.on{fill:#ff7d8a}.out .w{fill:#1b0a33}
+#info{display:flex;justify-content:space-between;align-items:center;margin:8px 0 0;min-height:28px}
+#info i{display:inline-block;width:22px;height:12px;border-radius:4px;background:#ffe27a;margin-inline-start:6px;vertical-align:middle}#info i.x{background:none;border:2px solid #a77fcb}
+#msg{min-height:48px;margin:2px 0 6px;text-align:center;font-weight:700;text-wrap:balance;display:grid;place-items:center}
+#sw{display:grid;gap:8px}
+#sw button{padding:6px;background:#5a2f86;border:3px solid #7d4cae;min-height:56px}
+#sw svg{display:block;width:100%;height:auto}#sw path{fill:#ffe98f}#sw rect{fill:#32135a}
+#sw .good{border-color:#4ee0a0;background:#1d7a58}#sw .no{opacity:.38;border-style:dashed}#sw .tip{border-color:#ffe27a;animation:tip .5s 5 alternate}
+#sw button:disabled{cursor:default}
+@keyframes tip{to{background:#ffe27a}}
+.row{display:flex;gap:8px;margin-top:10px}.row button{flex:1;min-height:50px}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){.w{transition:none}#sw .tip{animation:none;background:#a07a1c}}
+</style></head><body><main>
+<header><h1>אורות בחלון</h1><button id="p0">חידה 1</button><button id="p1">חידה 2</button></header>
+<p>בחלונות מסתתרת מילה. כל מתג הופך את החלונות שמצוירים עליו: דולק נכבה וכבוי נדלק. בסוף רק המילה תישאר דולקת, והשוליים יהיו חשוכים. הנושא: <b id="theme"></b></p>
+<svg id="board" role="img" aria-label="בניין עם חלונות"></svg>
+<div id="info"></div>
+<div id="msg" role="status"></div>
+<div id="sw"></div>
+<div class="row" id="play"><button id="hint">רמז</button></div>
+<div class="row" id="end" hidden><button id="share">העתקת תוצאה</button><button id="next" class="main"></button></div>
+</main>
+<script>
+{
+// start and sw: one digit per window, row by row. good: the switches that bring the word back.
+const PUZZLES=/*DATA*/;
+const FUSES=2,$=i=>document.getElementById(i),B=$('board'),fresh=()=>({on:[],bad:[],hints:0,t0:0,time:0,done:false});
+let cur=0,st=PUZZLES.map(fresh),wait=0,tip=-1;
+const P=()=>PUZZLES[cur],S=()=>st[cur];
+const say=t=>$('msg').textContent=t;
+const clock=ms=>{const s=Math.round(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const lit=list=>[...P().start].map((v,i)=>list.reduce((a,k)=>a^P().sw[k][i],+v));
+function build(){
+ const {w,h}=P(),W=w+3,H=h+3.4;B.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ B.innerHTML=`<path d="M0 0H${W}V${H}H0Z" fill="#2a1458"/><circle cx="${W-2.4}" cy="1.3" r=".8" fill="#fff6cf"/><path d="M0 ${H}V5H1.2V3.4H3V${H}ZM${W} ${H}V7H${W-1.4}V4H${W-3}V${H}Z" fill="#3b1c70"/><path d="M3 1.7V.6H5.2V1.7ZM${W/2-.1} 1.7V.2H${W/2+.1}V1.7Z" fill="#7d4cae"/><path d="M.8 1.6H${W-.8}V2.3H${W-1.1}V${H}H1.1V2.3H.8Z" fill="#7d4cae"/><path d="M1.1 2.3H${W-1.1}V2.5H1.1Z" fill="#5a2f86"/>`
+ +Array.from({length:w*h},(_,i)=>`<rect class="w" x="${1.5+i%w+.09}" y="${2.8+Math.floor(i/w)+.09}" width=".82" height=".82" rx=".12" style="--x:${i%w}"/>`).join('');
+ const n=P().sw.length;$('sw').style.gridTemplateColumns=`repeat(${n>6?4:3},minmax(0,1fr))`;
+ $('sw').innerHTML=P().sw.map((s,k)=>`<button data-k="${k}" aria-label="מתג ${k+1}"><svg viewBox="0 0 ${w} ${h}" aria-hidden="true"><rect width="${w}" height="${h}"/><path d="${[...s].map((v,i)=>+v?`M${i%w+.06} ${Math.floor(i/w)+.06}h.88v.88h-.88z`:'').join('')}"/></svg></button>`).join('');
+}
+const show=list=>{const a=lit(list);B.querySelectorAll('.w').forEach((e,i)=>e.classList.toggle('on',!!a[i]))};
+function ui(){
+ const s=S(),left=P().good.length-s.on.length;$('theme').textContent=P().theme;[0,1].forEach(i=>$('p'+i).setAttribute('aria-pressed',i==cur));
+ $('info').innerHTML=`<span>פיוזים:${Array.from({length:FUSES},(_,i)=>`<i class="${i<FUSES-s.bad.length?'':'x'}"></i>`).join('')}</span><span>${s.done?'':left==1?'נשאר מתג אחד ללחוץ':'נשארו '+left+' מתגים ללחוץ'}</span>`;
+ $('sw').querySelectorAll('button').forEach((e,k)=>{const g=s.on.includes(k),b=s.bad.includes(k);e.className=g?'good':b?'no':k==tip?'tip':'';e.disabled=g||b||s.done});
+ $('play').hidden=s.done;$('end').hidden=!s.done;$('next').textContent=cur?'לשחק שוב':'לחידה 2';
+}
+const later=(f,ms)=>{const id=cur;wait=setTimeout(()=>{wait=0;if(id==cur)f()},ms)};
+function press(k){
+ const s=S(),p=P();if(wait||s.done||s.on.includes(k)||s.bad.includes(k))return;if(!s.t0)s.t0=Date.now();tip=-1;
+ if(p.good.includes(k)){
+  s.on.push(k);show(s.on);const left=p.good.length-s.on.length;
+  if(!left){s.done=true;s.time+=Date.now()-s.t0;s.t0=0;say(`${p.word}! פתרתם ${s.bad.length?'עם פיוז אחד שרוף':'בלי לשרוף אף פיוז'}${s.hints?(s.hints==1?' ועם רמז אחד':` ועם ${s.hints} רמזים`):''}, בזמן ${clock(s.time)}.`)}
+  else say('נכון! התמונה מתבהרת.');ui();return;
+ }
+ // A wrong switch flickers, blows a fuse and goes back.
+ s.bad.push(k);show([...s.on,k]);B.classList.add('bad');say('קצר! המתג הזה רק מבלגן, אז הוא חזר למקום.');ui();
+ later(()=>{
+  B.classList.remove('bad');show(s.on);if(s.bad.length<FUSES)return;
+  B.classList.add('out');say('שני הפיוזים נשרפו...');s.done=true;s.lost=true;s.time+=Date.now()-s.t0;s.t0=0;
+  later(()=>{B.classList.remove('out');s.on=[...p.good];show(s.on);say(`נגמר החשמל. המילה הייתה ${p.word}.`);ui()},900);
+ },900);
+}
+$('sw').addEventListener('click',e=>{const b=e.target.closest('button');if(b)press(+b.dataset.k)});
+$('hint').onclick=()=>{const s=S();if(wait||s.done)return;if(!s.t0)s.t0=Date.now();if(tip<0){s.hints++;tip=P().good.find(k=>!s.on.includes(k))}say('המתג המסומן הוא אחד מהנכונים.');ui()};
+function open(i){clearTimeout(wait);wait=0;tip=-1;B.classList.remove('bad','out');const o=S();if(o.t0){o.time+=Date.now()-o.t0;o.t0=0}cur=i;const s=S();if(s.done&&s.lost)s.on=[...P().good];if((s.on.length||s.bad.length)&&!s.done)s.t0=Date.now();
+ say(s.done?'כבר שיחקתם בחידה הזאת.':'');build();show(s.on);ui()}
+$('p0').onclick=()=>open(0);$('p1').onclick=()=>open(1);
+$('next').onclick=()=>{if(cur)st[1]=fresh();open(1);scrollTo(0,0)};
+$('share').onclick=async()=>{const s=S(),t=`אורות בחלון, חידה ${cur+1}\n${s.lost?'🔌 נגמר החשמל':'💡'.repeat(FUSES-s.bad.length)+'💥'.repeat(s.bad.length)} · ${s.hints} רמזים · ${clock(s.time)}`;try{await navigator.clipboard.writeText(t);say('התוצאה הועתקה, אפשר להדביק בוואטסאפ.')}catch{say(t)}};
+const start=d=>{if(d&&d.v==1){cur=d.cur;st=d.st}open(cur)};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({v:1,cur,st:st.map(s=>s.t0?{...s,time:s.time+Date.now()-s.t0,t0:0}:s)}));
+hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script></body></html>
