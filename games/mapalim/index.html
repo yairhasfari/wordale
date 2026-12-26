@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8">
+<title>מפלים, משחק יומי</title>
+<meta name="claude:search" content="A Hebrew word logic puzzle called Mapalim (waterfalls). Coloured streams fall past rows of letter stones; the player taps between streams to cross them so every drop collects a five-letter word on its way down. Two sample puzzles, three drops each. Deep teal waterfall scene, made for phones. Similar in spirit to Wordle and to a ghost leg ladder.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Secular+One&family=Assistant:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a4b57;--ink:#fff;--sun:#ffd166}
+*{box-sizing:border-box;min-width:0}
+html{background:var(--bg)}
+body{margin:0;background:linear-gradient(#0a4b57,#0d6a70);min-height:100vh;color:var(--ink);font:17px/1.4 Assistant,Arial,sans-serif;overflow-x:clip}
+main{width:min(100%,440px);margin:auto;padding:10px 16px 28px}
+header{display:flex;align-items:center;gap:10px}
+h1{font:400 36px/1.05 'Secular One',Arial,sans-serif;margin:0;flex:1}
+button{font:400 17px/1.2 'Secular One',Arial,sans-serif;border:0;border-radius:14px;min-height:44px;padding:8px 14px;cursor:pointer;color:#fff;background:#083b45;touch-action:manipulation}
+button:focus-visible,g[role=button]:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+header button[aria-pressed=true]{background:#fff;color:#083b45}
+p{margin:6px 0 10px}
+#found{display:flex;gap:6px;margin:0 0 6px}
+#found span{flex:1;text-align:center;border-radius:10px;padding:5px 2px;background:#083b45;min-height:34px;font:400 clamp(14px,4vw,17px)/24px 'Secular One',Arial}
+#found .ok{background:#fff;color:#083b45}
+svg{display:block;width:100%;height:auto;border-radius:22px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+svg text{font-family:'Secular One',Arial,sans-serif;text-anchor:middle;pointer-events:none}
+g[role=button]{cursor:pointer;-webkit-tap-highlight-color:transparent}
+g[role=button]:focus:not(:focus-visible){outline:none}
+#play{position:sticky;bottom:8px}
+#msg{min-height:46px;margin:4px 0;text-align:center;font-weight:700;text-wrap:balance;display:grid;place-items:center}
+.row{display:flex;gap:8px}
+#go{flex:1;background:var(--sun);color:#3b2a00;font-size:20px;min-height:54px}
+button:disabled{opacity:.55;cursor:default}
+#end button{flex:1}
+[hidden]{display:none!important}
+</style></head><body><main>
+<header><h1>מפלים</h1><button id="p0">חידה 1</button><button id="p1">חידה 2</button></header>
+<p>כל טיפה אוספת אותיות בדרך למטה. לחצו בין הזרמים כדי להצליב אותם, עד שכל טיפה תאסוף מילה. הנושא: <b id="theme"></b></p>
+<div id="found" aria-label="מילים שנמצאו"></div>
+<svg id="board" viewBox="0 0 360 484" role="group" aria-label="לוח המפלים"></svg>
+<div id="msg" role="status"></div>
+<div class="row" id="play"><button id="go"></button><button id="clear">ניקוי</button></div>
+<div class="row" id="end" hidden><button id="share">העתקת תוצאה</button><button id="next" style="background:var(--sun);color:#3b2a00"></button></div>
+</main>
+<script>
+{
+// g: rows of letters. s: solution, the crossings in each gap (index of the stream to the left).
+const PUZZLES=[
+ {theme:'אוכל',g:["ונבס","ויוו","סאפד","לפלל","יסלה"],s:[[1],[0,2],[2],[1]],words:["וואפל","נודלס","ביסלי","סופלה"],
+  other:["בודלה","נופלל","נופלה","נופפי","נואפל","נואפי","נואלה","נואלי","נוספי"]},
+ {theme:'חיות',g:["בקעסש","ורלמו","ופוסמ","יווקי","ףןזהת"],s:[[0,3],[0,3],[0,2],[1]],words:["ברווז","קופיף","עלוקה","סוסון","שממית"],
+  other:["שומיה","עלוקת","שוסית","סמוקה","סמוקת","עלפון","קרוון","סומקה","סוסית","סוסיה","עממית","עממיה","עמוקה","עמוקת","קלסית","ערווה","קופון"]}];
+const MAX=3,COL=['#ff7a66','#ffd166','#7fe3ff','#d3b1ff','#b5ec7a'],Y0=74,DY=78,$=i=>document.getElementById(i),B=$('board');
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const fresh=()=>({on:[[],[],[],[]],log:[],found:[],t0:0,time:0,done:''});
+let cur=0,st=PUZZLES.map(fresh),busy=false,got=null;
+const P=()=>PUZZLES[cur],S=()=>st[cur],N=()=>P().g[0].length;
+const X=c=>{const d=N()>4?71:84;return 180+(c-(N()-1)/2)*d};
+const routes=()=>P().words.map((_,b)=>{let c=b;const r=[c];S().on.forEach(m=>{c=m.includes(c)?c+1:m.includes(c-1)?c-1:c;r.push(c)});return r});
+const pathD=r=>{let d=`M${X(r[0])} 26V${Y0}`;for(let i=1;i<5;i++){const a=Y0+(i-1)*DY,b=a+DY,x=X(r[i-1]),z=X(r[i]);d+=x==z?`V${b}`:`V${a+20}C${x} ${a+44} ${z} ${b-44} ${z} ${b-20}V${b}`}return d+'V430'};
+const say=t=>$('msg').textContent=t;
+const clock=ms=>{const s=Math.round(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+
+function draw(){
+ const n=N(),R=routes(),s=S();
+ let h=`<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#0b3f55"/><stop offset="1" stop-color="#128086"/></linearGradient></defs>
+ <rect width="360" height="484" fill="url(#sky)"/>
+ <path d="M0 0H30Q42 90 22 170T30 330T14 484H0Z" fill="#07343f"/><path d="M360 0H334Q316 110 338 200T328 380T346 484H360Z" fill="#07343f"/>
+ <path d="M0 428Q90 414 180 426T360 424V484H0Z" fill="#0b2f4a"/>`;
+ h+=R.map((r,b)=>`<path d="${pathD(r)}" fill="none" stroke="#062c36" stroke-width="16" stroke-linejoin="round"/><path id="s${b}" d="${pathD(r)}" fill="none" stroke="${COL[b]}" stroke-width="10" stroke-linejoin="round"/><path d="${pathD(r)}" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="2" transform="translate(-2 0)"/><ellipse cx="${X(r[4])}" cy="429" rx="22" ry="5" fill="${COL[b]}"/>`).join('');
+ h+=`<path d="M0 0H360V28Q340 40 318 30T270 34T214 30T160 35T104 30T54 35T0 30Z" fill="#07343f"/><path d="M0 0H360V13Q330 22 300 14T230 17T160 13T80 18T0 14Z" fill="#5fae5b"/>`;
+ for(let r=0;r<5;r++)for(let c=0;c<n;c++){const b=R.findIndex(q=>q[r]==c),y=Y0+r*DY;
+  h+=`<g id="k${r}${c}"><circle cx="${X(c)}" cy="${y+3}" r="22" fill="#062c36"/><circle cx="${X(c)}" cy="${y}" r="21" fill="#fff" stroke="${COL[b]}" stroke-width="5"/><text x="${X(c)}" y="${y+9}" font-size="26" fill="#0b2f3a">${P().g[r][c]}</text></g>`}
+ for(let r=0;r<4;r++)for(let c=0;c<n-1;c++){const on=s.on[r].includes(c),x=(X(c)+X(c+1))/2,y=Y0+(r+.5)*DY,w=X(1)-X(0);
+  h+=`<g role="button" tabindex="${s.done?-1:0}" aria-pressed="${on}" aria-label="הצלבה, שורה ${r+1}, רווח ${c+1}" data-r="${r}" data-c="${c}"><rect x="${x-w/2+1}" y="${y-28}" width="${w-2}" height="56" fill="transparent"/>${on?`<circle cx="${x}" cy="${y}" r="6" fill="#fff"/>`:s.done?'':`<circle cx="${x}" cy="${y}" r="13" fill="#062c36" stroke="#8fd0cf" stroke-width="1.5"/><path d="M${x-5} ${y-5}l10 10m0-10l-10 10" stroke="#d9f5f2" stroke-width="2.5" stroke-linecap="round"/>`}</g>`}
+ h+=R.map((r,b)=>`<text id="w${b}" x="${X(r[4])}" y="464" font-size="${n>4?20:23}" direction="rtl" fill="${COL[b]}">${got?got[b]:''}</text>`).join('')+R.map((_,b)=>`<circle id="d${b}" r="10" fill="#fff" stroke="${COL[b]}" stroke-width="5" visibility="hidden"/>`).join('');
+ B.innerHTML=h;
+ $('theme').textContent=P().theme;
+ $('found').innerHTML=P().words.map(w=>s.found.includes(w)||s.done?`<span class="${s.found.includes(w)?'ok':''}">${w}</span>`:'<span>?</span>').join('');
+ [0,1].forEach(i=>$('p'+i).setAttribute('aria-pressed',i==cur));
+ const left=MAX-s.log.length;$('go').textContent=`הפילו טיפות (${left==1?'ניסיון אחרון':'נשארו '+left})`;
+ $('play').hidden=!!s.done;$('end').hidden=!s.done;$('next').textContent=cur?'לשחק שוב':'לחידה 2';
+}
+function toggle(r,c){
+ const s=S();if(busy||s.done)return;
+ if(!s.t0)s.t0=Date.now();
+ const m=s.on[r];s.on[r]=m.includes(c)?m.filter(i=>i!=c):[...m.filter(i=>Math.abs(i-c)>1),c];
+ got=null;say('');draw();
+}
+function fall(then){
+ const R=routes(),n=N(),res=R.map(r=>r.map((c,i)=>P().g[i][c]).join(''));
+ if(calm){got=res;then(res);return}
+ busy=true;$('go').disabled=$('clear').disabled=true;got=null;
+ const ps=R.map((_,b)=>$('s'+b)),len=ps.map(p=>p.getTotalLength()),dur=2900,t0=performance.now();
+ R.forEach((_,b)=>{$('d'+b).setAttribute('visibility','visible');$('w'+b).textContent=''});
+ const step=t=>{const k=Math.min(1,Math.max(0,(t-t0)/dur));
+  R.forEach((r,b)=>{const q=ps[b].getPointAtLength(len[b]*k),d=$('d'+b);d.setAttribute('cx',q.x);d.setAttribute('cy',q.y);
+   const hit=Math.min(5,Math.max(0,Math.floor((q.y-Y0)/DY+1.02)));$('w'+b).textContent=res[b].slice(0,hit)});
+  if(k<1)requestAnimationFrame(step);else{busy=false;$('go').disabled=$('clear').disabled=false;got=res;then(res)}};
+ requestAnimationFrame(step);
+}
+function drop(){
+ const s=S(),p=P();if(busy||s.done)return;if(!s.t0)s.t0=Date.now();
+ fall(res=>{
+  const ok=res.filter(w=>p.words.includes(w));s.log.push(ok.length);ok.forEach(w=>s.found.includes(w)||s.found.push(w));
+  if(ok.length==p.words.length){s.done='win';s.time=Date.now()-s.t0;draw();say(`כל הכבוד! פתרתם ב${s.log.length==1?'ניסיון אחד':'־'+s.log.length+' ניסיונות'}, בזמן ${clock(s.time)}`);return}
+  if(s.log.length>=MAX){s.done='lose';s.time=Date.now()-s.t0;s.on=p.s.map(m=>[...m]);got=null;draw();say('הפעם המים ניצחו. ככה זה היה אמור לזרום:');fall(()=>draw());return}
+  draw();const o=res.find(w=>p.other.includes(w));
+  say((ok.length==0?'עוד אין מילה נכונה.':ok.length==1?'מילה אחת נכונה!':ok.length+' מילים נכונות!')+(o?` "${o}" היא מילה אמיתית, אבל לא של היום.`:' נסו להצליב אחרת.'));
+ });
+}
+function open(i){if(busy)return;cur=i;got=null;const s=S();say(s.done?(s.done=='win'?'כבר פתרתם את החידה הזאת.':'זה הפתרון של החידה.'):'');draw()}
+B.addEventListener('click',e=>{const g=e.target.closest('[data-r]');if(g)toggle(+g.dataset.r,+g.dataset.c)});
+B.addEventListener('keydown',e=>{const g=e.target.closest('[data-r]');if(g&&(e.key=='Enter'||e.key==' ')){e.preventDefault();const r=g.dataset.r,c=g.dataset.c;toggle(+r,+c);B.querySelector(`[data-r="${r}"][data-c="${c}"]`).focus()}});
+$('go').onclick=drop;$('clear').onclick=()=>{if(!busy){S().on=[[],[],[],[]];got=null;say('');draw()}};
+$('p0').onclick=()=>open(0);$('p1').onclick=()=>open(1);
+$('next').onclick=()=>{if(busy)return;if(cur){st[1]=fresh();open(1)}else open(1)};
+$('share').onclick=async()=>{const s=S(),n=N(),t=`מפלים, חידה ${cur+1}${s.done=='win'?' ('+clock(s.time)+')':''}\n`+s.log.map(k=>'💧'.repeat(k)+'⚪'.repeat(n-k)).join('\n');
+ try{await navigator.clipboard.writeText(t);say('התוצאה הועתקה, אפשר להדביק בוואטסאפ.')}catch{say(t)}};
+const start=d=>{if(d&&d.st&&d.st.length==2){cur=d.cur;st=d.st}open(cur)};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({cur,st}));
+hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script></body></html>

@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8">
+<title>נקודת מבט, משחק יומי</title>
+<meta name="claude:search" content="A Hebrew daily puzzle called Nekudat Mabat (point of view). The player drags a cloud of dots around in 3D; the same dots line up into three different hidden words from three different angles. Two sample puzzles, with a timer, hints and a result to copy. Plum dots in a pale round window on a bright yellow page, made for phones.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Secular+One&family=Assistant:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#ffc72e;--ink:#2b1237}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);min-height:100vh;font:17px/1.4 Assistant,Arial,sans-serif;overflow-x:clip}
+main{width:min(100%,440px);margin:auto;padding:10px 16px 24px}
+header{display:flex;align-items:center;gap:8px}
+h1{font:400 clamp(28px,8.5vw,36px)/1.05 'Secular One',Arial,sans-serif;margin:0;flex:1}
+button{font:400 17px/1.2 'Secular One',Arial,sans-serif;border:0;border-radius:14px;min-height:44px;padding:8px 13px;cursor:pointer;color:var(--ink);background:#ffe08a;touch-action:manipulation}
+button[aria-pressed=true],.main{background:var(--ink);color:#fff}
+:focus-visible{outline:3px solid #1c4fd6;outline-offset:2px}
+p{margin:8px 0 10px}
+#found{display:flex;gap:8px;margin-bottom:12px}
+#found span{flex:1;text-align:center;border-radius:12px;padding:5px;background:#ffe08a;font:400 20px/28px 'Secular One',Arial}
+canvas{display:block;width:100%;aspect-ratio:1;border-radius:50%;background:#fff6d8;border:9px solid var(--ink);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#msg{min-height:50px;margin:8px 0;text-align:center;font-weight:700;text-wrap:balance;display:grid;place-items:center}
+.row{display:flex;gap:8px}.row button{flex:1;min-height:52px}
+[hidden]{display:none!important}
+</style></head><body><main>
+<header><h1>נקודת מבט</h1><button id="p0">חידה 1</button><button id="p1">חידה 2</button></header>
+<p>בענן הזה מסתתרות 3 מילים, וכל אחת נראית רק מזווית אחת. סובבו עם האצבע עד שמילה מתגלה, ועצרו עליה. הנושא: <b id="theme"></b></p>
+<div id="found" aria-label="מילים שנמצאו"></div>
+<canvas id="board" tabindex="0" role="img" aria-label="ענן נקודות. גררו או השתמשו בחצים כדי לסובב"></canvas>
+<div id="msg" role="status"></div>
+<div class="row" id="play"><button id="hint">רמז</button></div>
+<div class="row" id="end" hidden><button id="share">העתקת תוצאה</button><button id="next" class="main"></button></div>
+</main>
+<script>
+{
+// pts: x,y,z (×500) and a bit mask of the words each dot belongs to. views: yaw,pitch in degrees.
+const PUZZLES=/*DATA*/;
+const COL=['#d6225a','#1c4fd6','#0a7d4d'],SNAP=9,$=i=>document.getElementById(i),C=$('board'),x=C.getContext('2d');
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches,rad=Math.PI/180;
+const fresh=i=>({a:PUZZLES[i].start[0],b:PUZZLES[i].start[1],found:[],hints:0,turns:0,time:0,done:false});
+let cur=0,st=PUZZLES.map((_,i)=>fresh(i)),t0=0,lit=-1,flat=0,anim=null,drag=null,timer=0,idle=!calm,arrow=null,queued=false;
+const P=()=>PUZZLES[cur],S=()=>st[cur];
+const dir=(a,b)=>[-Math.sin(a*rad)*Math.cos(b*rad),Math.sin(b*rad),Math.cos(a*rad)*Math.cos(b*rad)];
+const gap=(v,w)=>{const p=dir(...v),q=dir(...w);return Math.acos(Math.max(-1,Math.min(1,p[0]*q[0]+p[1]*q[1]+p[2]*q[2])))/rad};
+const turn=(a,b)=>((b-a)%360+540)%360-180;
+const say=t=>$('msg').textContent=t;
+const clock=ms=>{const s=Math.round(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+
+function paint(){
+ queued=false;const s=S(),W=C.width,k=W*.425/500,ca=Math.cos(s.a*rad),sa=Math.sin(s.a*rad),cb=Math.cos(s.b*rad),sb=Math.sin(s.b*rad),q=P().pts,L=[];
+ x.clearRect(0,0,W,W);
+ for(let i=0;i<q.length;i+=4){const X=q[i]*ca+q[i+2]*sa,z=-q[i]*sa+q[i+2]*ca;L.push([X,q[i+1]*cb-z*sb,q[i+1]*sb+z*cb,q[i+3]])}
+ L.sort((m,n)=>m[2]-n[2]);
+ const on=lit<0?0:1<<lit;
+ for(const [X,Y,z,m] of L){const hit=on&&(m&on),d=(z/700)*(1-flat);
+  x.globalAlpha=hit?1:Math.max(.2,(.78+d*.3)*(on?1-.72*flat:1));x.fillStyle=hit?COL[lit]:'#2b1237';
+  x.beginPath();x.arc(W/2+X*k,W/2+Y*k,W*(.0066+d*.0022+(hit?.0016*flat:0)),0,7);x.fill()}
+ x.globalAlpha=1;
+ if(arrow!=null){const r=W*.41,h=W*.055;x.save();x.translate(W/2,W/2);x.rotate(arrow);x.fillStyle='#d6225a';x.beginPath();x.moveTo(r+h,0);x.lineTo(r-h*.6,-h);x.lineTo(r-h*.6,h);x.fill();x.restore()}
+}
+const ask=()=>{if(!queued){queued=true;requestAnimationFrame(paint)}};
+function ui(){
+ const s=S();$('theme').textContent=P().theme;
+ $('found').innerHTML=P().words.map((w,i)=>s.found.includes(i)?`<span style="background:${COL[i]};color:#fff">${w}</span>`:'<span>?</span>').join('');
+ [0,1].forEach(i=>$('p'+i).setAttribute('aria-pressed',i==cur));
+ $('play').hidden=s.done;$('end').hidden=!s.done;$('next').textContent=cur?'לשחק שוב':'לחידה 2';ask();
+}
+function release(){lit=-1;flat=0;arrow=null}
+function check(){
+ clearTimeout(timer);const s=S();if(anim||s.done)return;
+ const near=P().views.map((v,i)=>[gap([s.a,s.b],v),i]).filter(([d,i])=>d<SNAP&&!s.found.includes(i)).sort((m,n)=>m[0]-n[0])[0];
+ if(near){found(near[1]);return}
+ const back=P().views.some((v,i)=>!s.found.includes(i)&&gap([s.a+180,-s.b],v)<SNAP);
+ if(back)say('יש כאן מילה, אבל אתם מאחוריה. נסו מהצד השני.');
+}
+function found(i){
+ const s=S(),v=P().views[i],a=s.a,b=s.b,da=turn(a,v[0]),db=v[1]-b,b0=performance.now();
+ if(drag){drag=null}arrow=null;s.found.push(i);lit=i;
+ const left=3-s.found.length;
+ if(!left){s.done=true;s.time+=Date.now()-t0;t0=0;say(`מצאתם את כל המילים בזמן ${clock(s.time)}, עם ${s.turns} סיבובים${s.hints?(s.hints==1?' ורמז אחד':' ו־'+s.hints+' רמזים'):' ובלי רמזים'}!`)}
+ else say(`${P().words[i]}! ${left==2?'נשארו עוד 2 מילים':'נשארה עוד מילה אחת'} באותן נקודות.`);
+ ui();anim=1;const go=t=>{if(!anim)return;const k=calm?1:Math.min(1,Math.max(0,(t-b0)/450)),e=1-(1-k)**3;s.a=a+da*e;s.b=b+db*e;flat=e;paint();if(k<1)requestAnimationFrame(go);else anim=null};requestAnimationFrame(go);
+}
+function move(dx,dy){
+ const s=S();idle=false;if(anim)return;if(!t0&&!s.done)t0=Date.now();
+ if(lit>=0||arrow!=null)release();
+ s.a+=dx;s.b=Math.max(-75,Math.min(75,s.b-dy));ask();clearTimeout(timer);timer=setTimeout(check,280);
+}
+C.addEventListener('pointerdown',e=>{if(anim||drag)return;idle=false;C.setPointerCapture(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY,n:0}});
+C.addEventListener('pointermove',e=>{if(!drag||e.pointerId!=drag.id)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y,k=150/C.clientWidth;
+ if(!drag.n&&Math.hypot(dx,dy)<4)return;if(!drag.n++){S().done||S().turns++;say('')}drag.x=e.clientX;drag.y=e.clientY;move(dx*k,dy*k)});
+const up=e=>{if(drag&&e.pointerId==drag.id){const n=drag.n;drag=null;if(n)check()}};
+C.addEventListener('pointerup',up);C.addEventListener('pointercancel',up);
+C.addEventListener('keydown',e=>{const k={ArrowLeft:[-4,0],ArrowRight:[4,0],ArrowUp:[0,-4],ArrowDown:[0,4]}[e.key];if(k){e.preventDefault();if(!e.repeat&&!S().done)S().turns++;move(...k)}});
+$('hint').onclick=()=>{const s=S();if(anim||s.done)return;idle=false;if(!t0)t0=Date.now();release();s.hints++;
+ const v=P().views.map((v,i)=>[gap([s.a,s.b],v),v,i]).filter(q=>!s.found.includes(q[2])).sort((m,n)=>m[0]-n[0])[0];
+ arrow=Math.atan2(-(v[1][1]-s.b),turn(s.a,v[1][0]));say(v[0]<30?'ממש קרוב! גררו קצת לכיוון החץ.':v[0]<75?'גררו לכיוון החץ. זה לא רחוק.':'גררו לכיוון החץ. יש עוד דרך.');ask()};
+function open(i){if(anim)return;const o=S();if(t0){o.time+=Date.now()-t0;t0=0}clearTimeout(timer);drag=null;cur=i;release();const s=S();
+ if(s.done){lit=s.found[2];s.a=P().views[lit][0];s.b=P().views[lit][1];flat=1}say(s.done?'כבר פתרתם את החידה הזאת. אפשר להמשיך לסובב.':'');ui()}
+$('p0').onclick=()=>open(0);$('p1').onclick=()=>open(1);
+$('next').onclick=()=>{if(anim)return;if(cur)st[1]=fresh(1);open(1);scrollTo(0,0)};
+$('share').onclick=async()=>{const s=S(),t=`נקודת מבט, חידה ${cur+1}\n👁️ ${clock(s.time)} · ${s.turns} סיבובים · ${s.hints} רמזים`;try{await navigator.clipboard.writeText(t);say('התוצאה הועתקה, אפשר להדביק בוואטסאפ.')}catch{say(t)}};
+new ResizeObserver(()=>{const n=Math.round(C.clientWidth*Math.min(3,devicePixelRatio||1));if(n&&C.width!=n){C.width=C.height=n;paint()}}).observe(C);
+// A gentle sway until the first touch shows that the cloud is three-dimensional.
+const sway=t=>{if(!idle)return;const s=S();if(!s.done&&!s.found.length){const a=s.a;s.a+=Math.sin(t/900)*9;paint();s.a=a}requestAnimationFrame(sway)};
+const start=d=>{if(d&&d.st&&d.st.length==2){cur=d.cur;st=d.st;idle=false}open(cur);if(idle)requestAnimationFrame(sway)};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({cur,st:st.map((s,i)=>i==cur&&t0?{...s,time:s.time+Date.now()-t0}:s)}));
+hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script></body></html>
